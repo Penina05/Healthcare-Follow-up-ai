@@ -87,6 +87,35 @@ export function buildPatientEmailText(input: PatientEmailInput): string {
   return lines.join("\n");
 }
 
+export function buildEmailDraft(input: PatientEmailInput): { subject: string; body: string } {
+  return {
+    subject: buildPatientEmailSubject(input),
+    body: buildPatientEmailText(input),
+  };
+}
+
+/** Simple HTML wrapper for physician-edited plain-text email body. */
+export function plainTextToHtml(text: string, subject: string): string {
+  const body = escapeHtml(text)
+    .split("\n")
+    .map((line) => (line.trim() === "" ? "<br/>" : `<p style="margin:0 0 10px;line-height:1.6;">${line}</p>`))
+    .join("\n");
+
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"/></head>
+<body style="margin:0;padding:24px;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#1a2b42;background:#f4f7fb;">
+  <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+    <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;padding:28px 32px;box-shadow:0 4px 24px rgba(15,41,66,0.08);">
+      <tr><td>
+        <div style="font-size:13px;color:#4169e1;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">FollowUp AI</div>
+        <h1 style="margin:0 0 20px;font-size:20px;color:#4169e1;">${escapeHtml(subject)}</h1>
+        ${body}
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>`;
+}
+
 export function buildPatientEmailHtml(input: PatientEmailInput): string {
   const clinic = input.clinicName ?? "FollowUp Clinic (Demo)";
   const visitDate = input.visitDate ?? new Date().toLocaleDateString("en-CA");

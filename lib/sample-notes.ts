@@ -6,7 +6,16 @@ export const SAMPLE_NOTES: SampleNote[] = [
     id: "iron-deficiency",
     title: "Iron deficiency anemia — office visit",
     specialty: "Internal Medicine",
-    patient: { name: "Alex Rivera", email: "alex.rivera@example.com", age: 34, sex: "F", mrn: "SYN-10042" },
+    lastVisit: "2026-06-18",
+    condition: "Iron deficiency anemia",
+    patient: {
+      name: "Alex Rivera",
+      email: "alex.rivera@example.com",
+      phone: "(613) 555-0142",
+      age: 34,
+      sex: "F",
+      mrn: "SYN-10042",
+    },
     note: `CHIEF COMPLAINT: Fatigue and lightheadedness.
 
 HISTORY: 34-year-old female presents with 6 weeks of fatigue, exertional dyspnea, and occasional dizziness. Menorrhagia noted. No GI bleeding.
@@ -24,7 +33,16 @@ PLAN:
     id: "type2-diabetes",
     title: "Type 2 diabetes — routine follow-up",
     specialty: "Endocrinology",
-    patient: { name: "Jordan Kim", email: "jordan.kim@example.com", age: 58, sex: "M", mrn: "SYN-20891" },
+    lastVisit: "2026-06-17",
+    condition: "Type 2 diabetes mellitus",
+    patient: {
+      name: "Jordan Kim",
+      email: "jordan.kim@example.com",
+      phone: "(613) 555-0287",
+      age: 58,
+      sex: "M",
+      mrn: "SYN-20891",
+    },
     note: `SUBJECTIVE: Patient reports improved energy. Occasional fasting glucose 140–160. Adherence to metformin good.
 
 OBJECTIVE: A1c today 7.8% (prior 8.4%). BP 132/84. Weight stable.
@@ -43,7 +61,16 @@ PLAN:
     id: "post-op-knee",
     title: "Post-op knee arthroscopy — progress note",
     specialty: "Orthopedics",
-    patient: { name: "Sam Okafor", email: "sam.okafor@example.com", age: 45, sex: "M", mrn: "SYN-31507" },
+    lastVisit: "2026-06-16",
+    condition: "Post-op knee arthroscopy",
+    patient: {
+      name: "Sam Okafor",
+      email: "sam.okafor@example.com",
+      phone: "(613) 555-0391",
+      age: 45,
+      sex: "M",
+      mrn: "SYN-31507",
+    },
     note: `INTERVAL HISTORY: 10 days s/p right knee arthroscopy for meniscal repair. Pain controlled. Swelling improving.
 
 EXAM: Mild effusion. ROM 0–95°. Incisions clean, dry, intact.
@@ -60,7 +87,16 @@ PLAN:
     id: "hypertension-new",
     title: "New hypertension — primary care",
     specialty: "Family Medicine",
-    patient: { name: "Morgan Lee", email: "morgan.lee@example.com", age: 42, sex: "F", mrn: "SYN-42188" },
+    lastVisit: "2026-06-19",
+    condition: "Stage 1 hypertension",
+    patient: {
+      name: "Morgan Lee",
+      email: "morgan.lee@example.com",
+      phone: "(613) 555-0518",
+      age: 42,
+      sex: "F",
+      mrn: "SYN-42188",
+    },
     note: `VISIT SUMMARY: New diagnosis of stage 1 hypertension on two separate readings. No end-organ symptoms.
 
 WORKUP ORDERED: BMP, lipid panel, TSH, urinalysis today.
@@ -76,7 +112,16 @@ PLAN:
     id: "depression-followup",
     title: "Major depression — medication management",
     specialty: "Psychiatry",
-    patient: { name: "Taylor Nguyen", email: "taylor.nguyen@example.com", age: 29, sex: "F", mrn: "SYN-53302" },
+    lastVisit: "2026-06-15",
+    condition: "Major depressive disorder",
+    patient: {
+      name: "Taylor Nguyen",
+      email: "taylor.nguyen@example.com",
+      phone: "(613) 555-0644",
+      age: 29,
+      sex: "F",
+      mrn: "SYN-53302",
+    },
     note: `INTERVAL: 3 weeks on sertraline 50 mg. Sleep improved; mood partially improved; mild nausea first week resolved.
 
 ASSESSMENT: MDD, partial response to SSRI.
@@ -93,4 +138,13 @@ PLAN:
 
 export function getSampleNote(id: string): SampleNote | undefined {
   return SAMPLE_NOTES.find((n) => n.id === id);
+}
+
+export function getPatientInitials(name: string): string {
+  return name
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 }

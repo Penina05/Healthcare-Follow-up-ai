@@ -13,6 +13,9 @@ export async function POST(request: Request) {
       visitTitle?: string;
       note?: string;
       plan?: FollowUpPlan;
+      subject?: string;
+      text?: string;
+      html?: string;
     };
 
     const patientName = body.patientName?.trim();
@@ -41,6 +44,9 @@ export async function POST(request: Request) {
       resultsSummary: extractVisitResults(note),
       plan,
       clinicName: process.env.CLINIC_NAME || "FollowUp Clinic (Demo)",
+      subject: body.subject?.trim(),
+      text: body.text?.trim(),
+      html: body.html?.trim(),
     });
 
     return NextResponse.json(result);

@@ -23,9 +23,12 @@ export interface SampleNote {
   id: string;
   title: string;
   specialty: string;
+  lastVisit: string;
+  condition: string;
   patient: {
     name: string;
     email: string;
+    phone: string;
     age: number;
     sex: "F" | "M";
     mrn: string;

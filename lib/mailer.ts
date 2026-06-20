@@ -27,11 +27,17 @@ async function createSmtpTransport() {
   });
 }
 
-export async function sendPatientEmail(input: PatientEmailInput): Promise<SendEmailResult> {
+export interface SendEmailPayload extends PatientEmailInput {
+  subject?: string;
+  text?: string;
+  html?: string;
+}
+
+export async function sendPatientEmail(input: SendEmailPayload): Promise<SendEmailResult> {
   const from = process.env.EMAIL_FROM || "FollowUp AI <followup@demo.local>";
-  const subject = buildPatientEmailSubject(input);
-  const text = buildPatientEmailText(input);
-  const html = buildPatientEmailHtml(input);
+  const subject = input.subject ?? buildPatientEmailSubject(input);
+  const text = input.text ?? buildPatientEmailText(input);
+  const html = input.html ?? buildPatientEmailHtml(input);
 
   const smtp = await createSmtpTransport();
   if (smtp) {
