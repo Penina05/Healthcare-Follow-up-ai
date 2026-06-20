@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { SAMPLE_NOTES } from "@/lib/sample-notes";
 import {
   buildEmailDraft,
@@ -28,16 +28,33 @@ function emailInputFor(sample: SampleNote, note: string, plan: FollowUpPlan) {
   };
 }
 
+function planFromNoteText(noteText: string): FollowUpPlan | null {
+  const trimmed = noteText.trim();
+  if (trimmed.length < 20) return null;
+  const nextPlan = extractFollowUpPlanRules(trimmed);
+  return nextPlan.tasks.length ? nextPlan : null;
+}
+
+const FIRST_SAMPLE = SAMPLE_NOTES[0];
+const BOOT_PLAN = planFromNoteText(FIRST_SAMPLE.note);
+const BOOT_EMAIL = BOOT_PLAN
+  ? buildEmailDraft(emailInputFor(FIRST_SAMPLE, FIRST_SAMPLE.note, BOOT_PLAN))
+  : { subject: "", body: "" };
+
 export default function HomePage() {
-  const [note, setNote] = useState(SAMPLE_NOTES[0].note);
-  const [activeSample, setActiveSample] = useState<SampleNote>(SAMPLE_NOTES[0]);
-  const [plan, setPlan] = useState<FollowUpPlan | null>(null);
+  const [note, setNote] = useState(FIRST_SAMPLE.note);
+  const [activeSample, setActiveSample] = useState<SampleNote>(FIRST_SAMPLE);
+  const [plan, setPlan] = useState<FollowUpPlan | null>(BOOT_PLAN);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [patientEmail, setPatientEmail] = useState(SAMPLE_NOTES[0].patient.email);
-  const [emailSubject, setEmailSubject] = useState("");
-  const [emailBody, setEmailBody] = useState("");
+  const [success, setSuccess] = useState<string | null>(
+    BOOT_PLAN
+      ? `Loaded ${FIRST_SAMPLE.patient.name} — ${BOOT_PLAN.tasks.length} follow-up tasks ready.`
+      : null
+  );
+  const [patientEmail, setPatientEmail] = useState(FIRST_SAMPLE.patient.email);
+  const [emailSubject, setEmailSubject] = useState(BOOT_EMAIL.subject);
+  const [emailBody, setEmailBody] = useState(BOOT_EMAIL.body);
   const [emailSending, setEmailSending] = useState(false);
   const [emailStatus, setEmailStatus] = useState<{
     message: string;
@@ -100,12 +117,10 @@ export default function HomePage() {
   }
 
   function applyPlanFromNote(noteText: string, sample: SampleNote): FollowUpPlan | null {
-    const trimmed = noteText.trim();
-    if (trimmed.length < 20) return null;
-    const nextPlan = extractFollowUpPlanRules(trimmed);
-    if (!nextPlan.tasks.length) return null;
+    const nextPlan = planFromNoteText(noteText);
+    if (!nextPlan) return null;
     setPlan(nextPlan);
-    initEmailDraft(nextPlan, sample, trimmed);
+    initEmailDraft(nextPlan, sample, noteText.trim());
     resetCheckedKeys();
     return nextPlan;
   }
@@ -237,14 +252,6 @@ export default function HomePage() {
     setEmailBody("");
     resetCheckedKeys();
   }
-
-  useEffect(() => {
-    const initial = applyPlanFromNote(SAMPLE_NOTES[0].note, SAMPLE_NOTES[0]);
-    if (initial) {
-      setSuccess(`Loaded ${SAMPLE_NOTES[0].patient.name} — ${initial.tasks.length} follow-up tasks ready.`);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   return (
     <div className="emr-app">
