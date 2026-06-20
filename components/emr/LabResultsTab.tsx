@@ -33,7 +33,7 @@ export function LabResultsTab({ labs }: LabResultsTabProps) {
             </span>
             <span className="lab-card-ref">Ref: {lab.reference}</span>
             <span className={`lab-status-pill ${lab.status}`}>{lab.status}</span>
-            <LabSparkline lab={lab} />
+            <LabSparkline lab={lab} variant="card" />
           </div>
         ))}
       </div>

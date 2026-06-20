@@ -1,4 +1,4 @@
-import type { FollowUpPlan, SampleNote } from "@/lib/types";
+import type { SampleNote } from "@/lib/types";
 import { getPatientInitials } from "@/lib/sample-notes";
 
 interface PatientSidebarProps {
@@ -7,27 +7,27 @@ interface PatientSidebarProps {
   search: string;
   onSearchChange: (value: string) => void;
   onSelect: (sample: SampleNote) => void;
-  plan: FollowUpPlan | null;
-  activePatientId: string;
+  plan?: never;          // kept for backwards compat — no longer used
+  activePatientId?: never;
 }
 
 function priorityLabel(priority: "high" | "medium" | "low"): string {
-  if (priority === "high") return "High priority";
-  if (priority === "medium") return "Medium priority";
-  return "Low priority";
+  if (priority === "high") return "Urgent";
+  if (priority === "medium") return "Caution";
+  return "";
 }
 
-function resolvePriority(
-  sample: SampleNote,
-  plan: FollowUpPlan | null,
-  isActive: boolean
-): "high" | "medium" | "low" {
-  if (isActive && plan?.tasks.length) {
-    if (plan.tasks.some((t) => t.priority === "high")) return "high";
-    if (plan.tasks.some((t) => t.priority === "medium")) return "medium";
-    return "low";
-  }
-  return sample.truthLayer.priority;
+/**
+ * Derive priority purely from lab results so it is consistent
+ * whether the patient is selected or not.
+ * high   = any abnormal lab result
+ * medium = any caution-level lab result (but no abnormal)
+ * low    = all results normal (no badge shown)
+ */
+function resolvePriority(sample: SampleNote): "high" | "medium" | "low" {
+  if (sample.labs.some((l) => l.status === "abnormal")) return "high";
+  if (sample.labs.some((l) => l.status === "caution")) return "medium";
+  return "low";
 }
 
 export function PatientSidebar({
@@ -56,11 +56,8 @@ export function PatientSidebar({
       <ul className="sidebar-list">
         {patients.map((sample) => {
           const isActive = activeId === sample.id;
-          const priority = resolvePriority(
-            sample,
-            activePatientId === sample.id ? plan : null,
-            isActive
-          );
+          const priority = resolvePriority(sample);
+          const label = priorityLabel(priority);
           return (
             <li key={sample.id}>
               <button
@@ -79,9 +76,11 @@ export function PatientSidebar({
                 </div>
                 <div className="sidebar-patient-bottom">
                   <span>Last visit {sample.snapshot.lastVisit}</span>
-                  <span className={`priority-badge priority-${priority} priority-badge-sm`}>
-                    {priorityLabel(priority)}
-                  </span>
+                  {label && (
+                    <span className={`priority-badge priority-${priority} priority-badge-sm`}>
+                      {label}
+                    </span>
+                  )}
                 </div>
               </button>
             </li>

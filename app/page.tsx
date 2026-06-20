@@ -291,8 +291,6 @@ export default function HomePage() {
           search={search}
           onSearchChange={setSearch}
           onSelect={loadSample}
-          plan={plan}
-          activePatientId={activeSample.id}
         />
 
         <main className="emr-workspace">
