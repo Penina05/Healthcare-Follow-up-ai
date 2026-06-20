@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "FollowUp AI — Clinical EMR Dashboard",
+  title: "CLINICA — Clinical EMR Dashboard",
   description:
-    "Modern clinician dashboard for visit notes, follow-up plans, labs, and patient communication.",
+    "CLINICA clinician dashboard for visit notes, follow-up plans, labs, and patient communication.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

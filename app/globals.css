@@ -58,17 +58,20 @@ a { color: var(--royal); }
   gap: 0.75rem;
 }
 
-.brand-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--royal), var(--purple));
-  color: #fff;
+.brand-logo {
+  height: 44px;
+  width: auto;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: transparent;
+  display: block;
+}
+
+.topbar-brand .brand-logo-wrap {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 1.25rem;
-  font-weight: 700;
+  background: transparent;
+  line-height: 0;
 }
 
 .topbar-brand strong {
@@ -241,14 +244,44 @@ a { color: var(--royal); }
 .patient-avatar.sm { width: 36px; height: 36px; font-size: 0.78rem; }
 .patient-avatar.lg { width: 56px; height: 56px; font-size: 1.1rem; }
 
-.priority-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.priority-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid;
+  white-space: nowrap;
 }
-.priority-dot.high { background: var(--red); }
-.priority-dot.medium { background: var(--amber); }
-.priority-dot.low { background: var(--green); }
+
+.priority-badge-sm {
+  font-size: 0.72rem;
+  padding: 0.18rem 0.55rem;
+}
+
+.priority-badge.priority-high {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.priority-badge.priority-medium {
+  color: #b45309;
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.priority-badge.priority-low {
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.priority-dot {
+  display: none;
+}
 
 .urgency-dot {
   width: 8px;
@@ -522,15 +555,66 @@ a { color: var(--royal); }
 
 /* ── Follow-up plan ── */
 .plan-summary-card {
-  background: #f5f3ff;
-  border-left: 4px solid var(--purple);
+  background: #eff6ff;
+  border-left: 4px solid var(--royal);
   border-radius: var(--radius-sm);
   padding: 0.85rem 1rem;
   margin-bottom: 1.25rem;
 }
 
-.plan-summary-card strong { color: var(--purple); }
-.plan-summary-card p { margin: 0.35rem 0 0; line-height: 1.55; }
+.plan-summary-card strong { color: #1d4ed8; font-weight: 700; }
+.plan-summary-card p { margin: 0.35rem 0 0; line-height: 1.55; color: #1e40af; }
+
+.plan-category { margin-bottom: 1.5rem; }
+
+.plan-category h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+.plan-category-lab h4,
+.plan-category-medication h4,
+.plan-category-preventive h4 {
+  color: var(--text);
+}
+
+.preventive-subsection {
+  margin: 0 0 1rem 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--royal);
+}
+
+.preventive-subsection h5 {
+  margin: 0 0 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.preventive-history-notice {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  margin-bottom: 1rem;
+}
+
+.task-checklist-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
 
 .action-group { margin-bottom: 1.25rem; }
 .action-group h4 {
@@ -586,7 +670,17 @@ a { color: var(--royal); }
   color: var(--text-muted);
   white-space: nowrap;
 }
-.action-timing { display: block; margin-top: 0.4rem; font-size: 0.82rem; font-weight: 600; color: var(--purple); }
+.action-timing {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #1d4ed8;
+}
+
+.action-timing-due {
+  color: #b91c1c;
+}
 
 .checklist-section h4 { margin: 0 0 0.5rem; font-size: 0.92rem; }
 .checklist-progress { margin: 0 0 1rem; font-size: 0.82rem; }

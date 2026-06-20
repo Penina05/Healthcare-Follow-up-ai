@@ -1,5 +1,5 @@
 import type { FollowUpPlan, SampleNote } from "@/lib/types";
-import { countUrgentTasks, getPatientInitials } from "@/lib/sample-notes";
+import { getPatientInitials } from "@/lib/sample-notes";
 
 interface PatientSidebarProps {
   patients: SampleNote[];
@@ -9,6 +9,25 @@ interface PatientSidebarProps {
   onSelect: (sample: SampleNote) => void;
   plan: FollowUpPlan | null;
   activePatientId: string;
+}
+
+function priorityLabel(priority: "high" | "medium" | "low"): string {
+  if (priority === "high") return "High priority";
+  if (priority === "medium") return "Medium priority";
+  return "Low priority";
+}
+
+function resolvePriority(
+  sample: SampleNote,
+  plan: FollowUpPlan | null,
+  isActive: boolean
+): "high" | "medium" | "low" {
+  if (isActive && plan?.tasks.length) {
+    if (plan.tasks.some((t) => t.priority === "high")) return "high";
+    if (plan.tasks.some((t) => t.priority === "medium")) return "medium";
+    return "low";
+  }
+  return sample.truthLayer.priority;
 }
 
 export function PatientSidebar({
@@ -36,11 +55,12 @@ export function PatientSidebar({
       />
       <ul className="sidebar-list">
         {patients.map((sample) => {
-          const urgent = countUrgentTasks(
-            sample,
-            activePatientId === sample.id ? plan?.tasks : undefined
-          );
           const isActive = activeId === sample.id;
+          const priority = resolvePriority(
+            sample,
+            activePatientId === sample.id ? plan : null,
+            isActive
+          );
           return (
             <li key={sample.id}>
               <button
@@ -56,16 +76,12 @@ export function PatientSidebar({
                       {sample.patient.age}y · {sample.patient.mrn}
                     </span>
                   </div>
-                  {urgent > 0 && (
-                    <span className="sidebar-urgent" title={`${urgent} urgent items`}>
-                      <span className="urgency-dot high" />
-                      {urgent}
-                    </span>
-                  )}
                 </div>
                 <div className="sidebar-patient-bottom">
                   <span>Last visit {sample.snapshot.lastVisit}</span>
-                  <span className={`priority-dot ${sample.truthLayer.priority}`} />
+                  <span className={`priority-badge priority-${priority} priority-badge-sm`}>
+                    {priorityLabel(priority)}
+                  </span>
                 </div>
               </button>
             </li>

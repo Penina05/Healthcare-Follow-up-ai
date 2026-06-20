@@ -10,6 +10,30 @@ export interface PatientEmailInput {
   clinicName?: string;
 }
 
+function categoryLabel(category: string): string {
+  if (category === "lab") return "Labs";
+  if (category === "medication") return "Medication";
+  return "Preventive Care";
+}
+
+function appendTasksByCategory(
+  lines: string[],
+  plan: FollowUpPlan,
+  scheduleBase: Date
+): void {
+  const categories = ["lab", "medication", "preventive"] as const;
+  for (const cat of categories) {
+    const tasks = plan.tasks.filter((t) => t.category === cat);
+    if (!tasks.length) continue;
+    lines.push("", categoryLabel(cat).toUpperCase());
+    for (const task of tasks) {
+      lines.push(
+        `• ${task.title} [${task.priority.toUpperCase()}] — ${task.dueDateLabel}`,
+        `  ${task.description}`
+      );
+    }
+  }
+}
 function formatCalendarDate(daysFromNow: number | null, base = new Date()): string {
   if (daysFromNow === null) return "Date TBD — contact clinic";
   const d = new Date(base);
@@ -55,6 +79,9 @@ export function buildPatientEmailSubject(input: PatientEmailInput): string {
 export function buildPatientEmailText(input: PatientEmailInput): string {
   const clinic = input.clinicName ?? "FollowUp Clinic (Demo)";
   const visitDate = input.visitDate ?? new Date().toLocaleDateString("en-CA");
+  const scheduleBase = input.visitDate
+    ? new Date(`${input.visitDate}T12:00:00`)
+    : new Date();
   const lines: string[] = [
     `Hi ${input.patientName},`,
     "",
@@ -65,17 +92,11 @@ export function buildPatientEmailText(input: PatientEmailInput): string {
     "",
     input.plan.patientFriendlySummary,
     "",
-    "YOUR FOLLOW-UP SCHEDULE",
+    "YOUR FOLLOW-UP PLAN",
   ];
 
-  for (const task of input.plan.tasks) {
-    lines.push(
-      `• ${task.title} — ${task.dueDateLabel} (${formatCalendarDate(task.dueInDays)})`,
-      `  ${task.description}`
-    );
-  }
+  appendTasksByCategory(lines, input.plan, scheduleBase);
 
-  lines.push("", "CHECKLIST", ...input.plan.checklist.map((c) => `☐ ${c}`));
   lines.push(
     "",
     "Questions? Reply to this email or call the clinic.",
@@ -107,7 +128,7 @@ export function plainTextToHtml(text: string, subject: string): string {
   <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
     <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;padding:28px 32px;box-shadow:0 4px 24px rgba(15,41,66,0.08);">
       <tr><td>
-        <div style="font-size:13px;color:#4169e1;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">FollowUp AI</div>
+        <div style="font-size:13px;color:#4169e1;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">CLINICA</div>
         <h1 style="margin:0 0 20px;font-size:20px;color:#4169e1;">${escapeHtml(subject)}</h1>
         ${body}
       </td></tr>
@@ -119,24 +140,36 @@ export function plainTextToHtml(text: string, subject: string): string {
 export function buildPatientEmailHtml(input: PatientEmailInput): string {
   const clinic = input.clinicName ?? "FollowUp Clinic (Demo)";
   const visitDate = input.visitDate ?? new Date().toLocaleDateString("en-CA");
-  const taskRows = input.plan.tasks
-    .map(
-      (task) => `
+  const scheduleBase = input.visitDate
+    ? new Date(`${input.visitDate}T12:00:00`)
+    : new Date();
+  const categories = ["lab", "medication", "preventive"] as const;
+  const taskSections = categories
+    .map((cat) => {
+      const tasks = input.plan.tasks.filter((t) => t.category === cat);
+      if (!tasks.length) return "";
+      const rows = tasks
+        .map(
+          (task) => `
       <tr>
         <td style="padding:12px;border-bottom:1px solid #e8edf5;">
-          <strong style="color:#0f2942;">${escapeHtml(task.title)}</strong><br/>
+          <strong style="color:#0f2942;">${escapeHtml(task.title)}</strong>
+          <span style="margin-left:8px;font-size:11px;font-weight:700;color:#64748b;">[${escapeHtml(task.priority.toUpperCase())}]</span><br/>
           <span style="color:#5a6b85;font-size:14px;">${escapeHtml(task.description)}</span>
         </td>
         <td style="padding:12px;border-bottom:1px solid #e8edf5;white-space:nowrap;color:#1a7f72;font-weight:600;">
           ${escapeHtml(task.dueDateLabel)}<br/>
-          <span style="font-size:13px;font-weight:400;color:#5a6b85;">${escapeHtml(formatCalendarDate(task.dueInDays))}</span>
+          <span style="font-size:13px;font-weight:400;color:#5a6b85;">${escapeHtml(formatCalendarDate(task.dueInDays, scheduleBase))}</span>
         </td>
       </tr>`
-    )
-    .join("");
-
-  const checklist = input.plan.checklist
-    .map((item) => `<li style="margin-bottom:8px;">${escapeHtml(item)}</li>`)
+        )
+        .join("");
+      return `
+            <h2 style="margin:24px 0 12px;font-size:16px;color:#0f2942;">${escapeHtml(categoryLabel(cat))}</h2>
+            <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e8edf5;border-radius:8px;overflow:hidden;margin-bottom:8px;">
+              ${rows}
+            </table>`;
+    })
     .join("");
 
   return `<!DOCTYPE html>
@@ -148,7 +181,7 @@ export function buildPatientEmailHtml(input: PatientEmailInput): string {
       <table width="600" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,41,66,0.08);">
         <tr>
           <td style="background:linear-gradient(135deg,#1a7f72,#2bbbad);padding:28px 32px;color:#ffffff;">
-            <div style="font-size:13px;opacity:0.9;letter-spacing:0.06em;text-transform:uppercase;">FollowUp AI</div>
+            <div style="font-size:13px;opacity:0.9;letter-spacing:0.06em;text-transform:uppercase;">CLINICA</div>
             <h1 style="margin:8px 0 0;font-size:22px;font-weight:700;">Your visit summary & follow-up plan</h1>
           </td>
         </tr>
@@ -167,13 +200,7 @@ export function buildPatientEmailHtml(input: PatientEmailInput): string {
 
             <p style="margin:0 0 20px;font-size:15px;line-height:1.6;">${escapeHtml(input.plan.patientFriendlySummary)}</p>
 
-            <h2 style="margin:0 0 12px;font-size:16px;color:#0f2942;">Your follow-up schedule</h2>
-            <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e8edf5;border-radius:8px;overflow:hidden;margin-bottom:24px;">
-              ${taskRows}
-            </table>
-
-            <h2 style="margin:0 0 12px;font-size:16px;color:#0f2942;">Your checklist</h2>
-            <ul style="margin:0 0 24px;padding-left:20px;font-size:15px;line-height:1.6;">${checklist}</ul>
+            ${taskSections}
 
             <p style="margin:0;font-size:14px;color:#5a6b85;line-height:1.6;">
               Questions? Reply to this email or contact ${escapeHtml(clinic)}.
@@ -182,7 +209,7 @@ export function buildPatientEmailHtml(input: PatientEmailInput): string {
         </tr>
         <tr>
           <td style="padding:16px 32px;background:#f8fafc;font-size:12px;color:#8a97ab;line-height:1.5;">
-            Demo only — fictional patient data. Generated by FollowUp AI.
+            Demo only — fictional patient data. Generated by CLINICA.
           </td>
         </tr>
       </table>

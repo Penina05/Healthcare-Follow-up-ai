@@ -1,7 +1,13 @@
-import type { FollowUpPlan, FollowUpTask, TaskCategory } from "./types";
+import type { FollowUpPlan, FollowUpTask, TaskCategory, PreventiveSubsection } from "./types";
 
-function uid(): string {
-  return Math.random().toString(36).slice(2, 10);
+function stableTaskId(line: string, index: number): string {
+  let hash = 0;
+  const key = `${index}:${line.trim().toLowerCase()}`;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash << 5) - hash + key.charCodeAt(i);
+    hash |= 0;
+  }
+  return `task-${Math.abs(hash).toString(36)}`;
 }
 
 function daysFromMatch(match: RegExpExecArray, unit: "day" | "week" | "month"): number | null {
@@ -43,22 +49,29 @@ function formatDueLabel(days: number | null): string {
 
 function categorize(line: string): TaskCategory {
   const l = line.toLowerCase();
-  if (/cbc|a1c|bmp|lab|ferritin|phq|panel|tsh|lipid|urinalysis|mri|workup/.test(l))
+  if (/cbc|a1c|hba1c|bmp|lab|ferritin|phq|panel|tsh|lipid|urinalysis|mri|workup|creatinine|egfr|glucose/.test(l))
     return "lab";
-  if (/follow[- ]?up|return|visit|appointment|wound check|recheck|see (?:me|us)|clinic/.test(l))
-    return "appointment";
-  if (/start |continue |increase |decrease |mg |daily|bid|po |medication|metformin|lisinopril|sertraline|cele|empagliflozin|ferrous|supplement/.test(l))
+  if (/start |continue |increase |decrease |discontinue |mg |daily|bid|po |medication|metformin|lisinopril|sertraline|cele|empagliflozin|ferrous|supplement|statin|insulin/.test(l))
     return "medication";
-  if (/diet|exercise|pt |physical therapy|hydration|cbt|bp log|home bp|weight-bearing|crutches/.test(l))
-    return "lifestyle";
-  return "other";
+  return "preventive";
 }
 
-function priorityFor(category: TaskCategory, days: number | null): "high" | "medium" | "low" {
+function preventiveSubsection(line: string): PreventiveSubsection {
+  const l = line.toLowerCase();
+  if (/vaccin|immuniz|flu shot|tdap|covid|hpv|shingles|pneumococcal|booster/.test(l))
+    return "vaccination";
+  if (/follow[- ]?up|return|visit|appointment|wound check|recheck|see (?:me|us)|clinic|screen|wellness|phq|assessment/.test(l))
+    return "screening";
+  return "counseling";
+}
+
+function priorityFor(category: TaskCategory, days: number | null, line: string): "high" | "medium" | "low" {
   if (category === "medication" && (days === null || days <= 3)) return "high";
-  if (category === "appointment" && days !== null && days <= 14) return "high";
+  if (category === "lab" && days !== null && days <= 28) return "high";
   if (category === "lab") return "medium";
-  if (category === "lifestyle") return "medium";
+  if (category === "preventive" && /urgent|soon|worsening|safety|ed if|emergency/.test(line.toLowerCase()))
+    return "high";
+  if (category === "preventive" && preventiveSubsection(line) === "screening") return "medium";
   return "low";
 }
 
@@ -70,16 +83,18 @@ function titleFromLine(line: string, category: TaskCategory): string {
   if (category === "lab") {
     const m = line.match(/repeat\s+([^.]+)|recheck\s+([^.]+)|order(?:ed)?:?\s*([^.]+)/i);
     const subject = (m?.[1] || m?.[2] || m?.[3] || line).trim();
-    return `Lab / test: ${subject.replace(/\.$/, "")}`;
+    return `Repeat ${subject.replace(/\.$/, "")}`;
   }
-  if (category === "appointment") return "Schedule follow-up visit";
   if (category === "medication") {
     const med = line.match(
-      /(?:start|continue|increase|decrease)\s+([a-z0-9\s-]+?)(?:\s+\d|\s+daily|\s+bid|\.|$)/i
+      /(?:start|continue|increase|decrease|discontinue)\s+([a-z0-9\s-]+?)(?:\s+\d|\s+daily|\s+bid|\.|$)/i
     );
-    return med ? `Medication: ${med[1].trim()}` : "Medication action";
+    return med ? `${med[0].trim()}` : "Medication action";
   }
-  if (category === "lifestyle") return "Self-care action";
+  if (/follow[- ]?up|appointment|return|recheck|visit/.test(line.toLowerCase()))
+    return "Schedule follow-up visit";
+  if (/counsel|diet|exercise|lifestyle|cbt|smoking|weight/.test(line.toLowerCase()))
+    return "Preventive counseling";
   return line.length > 60 ? `${line.slice(0, 57)}…` : line;
 }
 
@@ -94,21 +109,24 @@ function extractPlanLines(note: string): string[] {
 
 export function extractFollowUpPlanRules(note: string): FollowUpPlan {
   const lines = extractPlanLines(note);
-  const tasks: FollowUpTask[] = lines.map((line) => {
+  const tasks: FollowUpTask[] = lines.map((line, index) => {
     const category = categorize(line);
     const dueInDays = extractDays(line);
-    return {
-      id: uid(),
+    const task: FollowUpTask = {
+      id: stableTaskId(line, index),
       title: titleFromLine(line, category),
       description: line,
       category,
       dueInDays,
       dueDateLabel: formatDueLabel(dueInDays),
-      priority: priorityFor(category, dueInDays),
+      priority: priorityFor(category, dueInDays, line),
     };
+    if (category === "preventive") {
+      task.preventiveSubsection = preventiveSubsection(line);
+    }
+    return task;
   });
 
-  const checklist = buildChecklist(tasks);
   const summary = summarizePlan(tasks);
 
   return {
@@ -118,42 +136,21 @@ export function extractFollowUpPlanRules(note: string): FollowUpPlan {
       const db = b.dueInDays ?? 9999;
       return da - db;
     }),
-    checklist,
+    checklist: [],
     patientFriendlySummary: toPatientVoice(summary, tasks),
-    extractedAt: new Date().toISOString(),
+    extractedAt: "1970-01-01T00:00:00.000Z",
     source: "rules",
   };
 }
 
-function buildChecklist(tasks: FollowUpTask[]): string[] {
-  const items: string[] = [];
-  if (tasks.some((t) => t.category === "medication")) {
-    items.push("Confirm new or changed medications with pharmacy");
-    items.push("Set daily medication reminders on your phone");
-  }
-  if (tasks.some((t) => t.category === "lab")) {
-    items.push("Book lab work before your next visit");
-    items.push("Fast if instructed (check lab order)");
-  }
-  if (tasks.some((t) => t.category === "appointment")) {
-    items.push("Schedule follow-up appointment before leaving clinic");
-    items.push("Add appointment to calendar with reminder 1 day before");
-  }
-  if (tasks.some((t) => t.category === "lifestyle")) {
-    items.push("Track symptoms or home readings as directed");
-  }
-  items.push("Know warning signs — go to ED if severe symptoms occur");
-  return items;
-}
-
 function summarizePlan(tasks: FollowUpTask[]): string {
-  const meds = tasks.filter((t) => t.category === "medication").length;
   const labs = tasks.filter((t) => t.category === "lab").length;
-  const appts = tasks.filter((t) => t.category === "appointment").length;
+  const meds = tasks.filter((t) => t.category === "medication").length;
+  const prev = tasks.filter((t) => t.category === "preventive").length;
   const parts: string[] = [];
+  if (labs) parts.push(`${labs} lab recommendation${labs > 1 ? "s" : ""}`);
   if (meds) parts.push(`${meds} medication action${meds > 1 ? "s" : ""}`);
-  if (labs) parts.push(`${labs} lab/test reminder${labs > 1 ? "s" : ""}`);
-  if (appts) parts.push(`${appts} follow-up visit${appts > 1 ? "s" : ""}`);
+  if (prev) parts.push(`${prev} preventive care item${prev > 1 ? "s" : ""}`);
   return parts.length
     ? `Extracted ${parts.join(", ")} from visit note.`
     : "No actionable follow-up items detected.";

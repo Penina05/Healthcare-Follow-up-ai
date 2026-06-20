@@ -1,7 +1,7 @@
 import type { FollowUpPlan, FollowUpTask } from "./types";
 import { extractFollowUpPlanRules } from "./extractor";
 
-const SYSTEM_PROMPT = `You extract structured follow-up actions from clinical visit notes.
+const SYSTEM_PROMPT = `You extract structured follow-up actions from clinical visit notes for primary care.
 Return ONLY valid JSON matching this schema:
 {
   "summary": "one sentence",
@@ -10,18 +10,32 @@ Return ONLY valid JSON matching this schema:
     {
       "title": "short label",
       "description": "original instruction",
-      "category": "medication|lab|appointment|lifestyle|other",
+      "category": "lab|medication|preventive",
+      "preventiveSubsection": "screening|vaccination|counseling (required when category is preventive)",
       "dueInDays": number or null,
-      "dueDateLabel": "human readable timing",
+      "dueDateLabel": "human readable timing or Due/Overdue/Recommended Soon",
       "priority": "high|medium|low"
     }
   ],
-  "checklist": ["actionable patient checklist strings"]
+  "checklist": []
 }
+Rules:
+- Use ONLY three categories: lab, medication, preventive.
+- Lab tasks: repeat testing, monitoring labs (reference CDA-AMC minimum retesting intervals when possible).
+- Medication tasks: start, continue, adjust, discontinue, or monitor medications.
+- Preventive tasks must use preventiveSubsection: screening (checkups/screenings), vaccination, or counseling.
+- Priority is independent from category. Assign high/medium/low based on clinical urgency.
+- Do NOT use categories named routine, note, checklist, appointment, lifestyle, or other.
 Use fictional-safe language. Infer timing from phrases like "in 4 weeks", "tomorrow", "starting next Monday".`;
 
-function uid(): string {
-  return Math.random().toString(36).slice(2, 10);
+function stableTaskId(title: string, index: number): string {
+  let hash = 0;
+  const key = `${index}:${title.trim().toLowerCase()}`;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash << 5) - hash + key.charCodeAt(i);
+    hash |= 0;
+  }
+  return `task-${Math.abs(hash).toString(36)}`;
 }
 
 const GEMINI_MODELS = ["gemini-2.5-pro", "gemini-2.0-flash", "gemini-1.5-pro"] as const;
@@ -66,8 +80,8 @@ export async function extractFollowUpPlanWithGemini(note: string): Promise<Follo
       return {
         summary: parsed.summary,
         patientFriendlySummary: parsed.patientFriendlySummary,
-        checklist: parsed.checklist ?? [],
-        tasks: parsed.tasks.map((t) => ({ ...t, id: uid() })),
+        checklist: [],
+        tasks: parsed.tasks.map((t, i) => ({ ...t, id: stableTaskId(t.title, i) })),
         extractedAt: new Date().toISOString(),
         source: "gemini",
       };

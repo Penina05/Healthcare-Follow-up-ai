@@ -1,18 +1,15 @@
-import type { FollowUpPlan } from "@/lib/types";
+import type { FollowUpPlan, FollowUpTask } from "@/lib/types";
+import { needsPreventiveHistoryMessage } from "@/lib/plan-enrichment";
+import type { SampleNote } from "@/lib/types";
 
 interface FollowUpTabProps {
   plan: FollowUpPlan | null;
+  sample: SampleNote;
   patientName: string;
   onGoToNotes: () => void;
   checkedKeys: Set<string>;
   onToggle: (key: string) => void;
   onCheckAll: () => void;
-}
-
-function urgencyGroup(priority: string): "urgent" | "routine" | "note" {
-  if (priority === "high") return "urgent";
-  if (priority === "medium") return "routine";
-  return "note";
 }
 
 function sourceLabel(source: FollowUpPlan["source"]): string {
@@ -21,22 +18,87 @@ function sourceLabel(source: FollowUpPlan["source"]): string {
   return "Rule-based";
 }
 
-const GROUPS = [
-  { key: "urgent" as const, label: "Urgent", icon: "⚠" },
-  { key: "routine" as const, label: "Routine", icon: "◆" },
-  { key: "note" as const, label: "Note", icon: "○" },
-];
+function formatExtractedAt(iso: string): string {
+  return new Date(iso).toLocaleString("en-CA", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+}
 
 function taskKey(id: string): string {
   return `task:${id}`;
 }
 
-function checklistKey(item: string): string {
-  return `check:${item}`;
+function priorityLabel(priority: FollowUpTask["priority"]): string {
+  if (priority === "high") return "High priority";
+  if (priority === "medium") return "Medium priority";
+  return "Low priority";
+}
+
+function isDueTiming(label: string): boolean {
+  const normalized = label.trim().toLowerCase();
+  return normalized === "due" || normalized === "overdue" || normalized === "today";
+}
+
+function timingClassName(label: string): string {
+  return isDueTiming(label) ? "action-timing action-timing-due" : "action-timing";
+}
+
+const MAIN_CATEGORIES = [
+  { key: "lab" as const, label: "Labs" },
+  { key: "medication" as const, label: "Medication" },
+  { key: "preventive" as const, label: "Preventive Care" },
+];
+
+const PREVENTIVE_SUBSECTIONS = [
+  { key: "screening" as const, label: "Checkups & Screenings" },
+  { key: "vaccination" as const, label: "Vaccinations" },
+  { key: "counseling" as const, label: "Preventive Counseling" },
+];
+
+function TaskRow({
+  task,
+  checked,
+  onToggle,
+}: {
+  task: FollowUpTask;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <li className={`task-checklist-item ${checked ? "is-done" : ""}`}>
+      <label className="emr-checkbox-label">
+        <input
+          type="checkbox"
+          className="emr-checkbox"
+          checked={checked}
+          onChange={onToggle}
+        />
+        <span className="emr-checkbox-box" aria-hidden />
+        <span className="task-checklist-body">
+          <span className="task-checklist-title-row">
+            <span className="task-checklist-title">{task.title}</span>
+            <span className={`priority-badge priority-${task.priority}`}>
+              {priorityLabel(task.priority)}
+            </span>
+          </span>
+          <span className="task-checklist-desc">{task.description}</span>
+          <span className="task-checklist-meta">
+            <span className={timingClassName(task.dueDateLabel)}>⏰ {task.dueDateLabel}</span>
+          </span>
+        </span>
+      </label>
+    </li>
+  );
 }
 
 export function FollowUpTab({
   plan,
+  sample,
   patientName,
   onGoToNotes,
   checkedKeys,
@@ -54,18 +116,17 @@ export function FollowUpTab({
     );
   }
 
-  const totalItems = plan.tasks.length + plan.checklist.length;
-  const completedCount =
-    plan.tasks.filter((t) => checkedKeys.has(taskKey(t.id))).length +
-    plan.checklist.filter((item) => checkedKeys.has(checklistKey(item))).length;
+  const totalItems = plan.tasks.length;
+  const completedCount = plan.tasks.filter((t) => checkedKeys.has(taskKey(t.id))).length;
+  const showHistoryWarning = needsPreventiveHistoryMessage(sample);
 
   return (
     <div className="tab-panel tab-panel-followup">
       <div className="tab-panel-header">
         <div>
-          <h3>AI Follow-Up Plan</h3>
+          <h3>Follow-Up Plan</h3>
           <p className="tab-panel-sub">
-            {sourceLabel(plan.source)} · {new Date(plan.extractedAt).toLocaleString()}
+            {sourceLabel(plan.source)} · {formatExtractedAt(plan.extractedAt)}
           </p>
         </div>
         {totalItems > 0 && (
@@ -86,71 +147,69 @@ export function FollowUpTab({
         </p>
       )}
 
-      {GROUPS.map((group) => {
-        const tasks = plan.tasks.filter((t) => urgencyGroup(t.priority) === group.key);
-        if (!tasks.length) return null;
+      {showHistoryWarning && (
+        <div className="preventive-history-notice">
+          Additional patient history required to determine preventive screening eligibility.
+        </div>
+      )}
+
+      {MAIN_CATEGORIES.map((cat) => {
+        if (cat.key !== "preventive") {
+          const tasks = plan.tasks.filter((t) => t.category === cat.key);
+          if (!tasks.length) return null;
+          return (
+            <section key={cat.key} className={`plan-category plan-category-${cat.key}`}>
+              <h4>
+                {cat.label}
+                <span className="group-count">{tasks.length}</span>
+              </h4>
+              <ul className="task-checklist">
+                {tasks.map((task) => (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    checked={checkedKeys.has(taskKey(task.id))}
+                    onToggle={() => onToggle(taskKey(task.id))}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        }
+
+        const preventiveTasks = plan.tasks.filter((t) => t.category === "preventive");
+        if (!preventiveTasks.length) return null;
+
         return (
-          <section key={group.key} className={`action-group group-${group.key}`}>
+          <section key="preventive" className="plan-category plan-category-preventive">
             <h4>
-              <span className="group-icon">{group.icon}</span> {group.label}
-              <span className="group-count">{tasks.length}</span>
+              {cat.label}
+              <span className="group-count">{preventiveTasks.length}</span>
             </h4>
-            <ul className="task-checklist">
-              {tasks.map((task) => {
-                const key = taskKey(task.id);
-                const checked = checkedKeys.has(key);
-                return (
-                  <li key={task.id} className={`task-checklist-item ${checked ? "is-done" : ""}`}>
-                    <label className="emr-checkbox-label">
-                      <input
-                        type="checkbox"
-                        className="emr-checkbox"
-                        checked={checked}
-                        onChange={() => onToggle(key)}
+            {PREVENTIVE_SUBSECTIONS.map((sub) => {
+              const subTasks = preventiveTasks.filter(
+                (t) => (t.preventiveSubsection ?? "screening") === sub.key
+              );
+              if (!subTasks.length) return null;
+              return (
+                <div key={sub.key} className="preventive-subsection">
+                  <h5>{sub.label}</h5>
+                  <ul className="task-checklist">
+                    {subTasks.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        checked={checkedKeys.has(taskKey(task.id))}
+                        onToggle={() => onToggle(taskKey(task.id))}
                       />
-                      <span className="emr-checkbox-box" aria-hidden />
-                      <span className="task-checklist-body">
-                        <span className="task-checklist-title">{task.title}</span>
-                        <span className="task-checklist-desc">{task.description}</span>
-                        <span className="task-checklist-meta">
-                          <span className="action-category">{task.category}</span>
-                          <span className="action-timing">⏰ {task.dueDateLabel}</span>
-                        </span>
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
           </section>
         );
       })}
-
-      {plan.checklist.length > 0 && (
-        <section className="checklist-section">
-          <h4>Patient checklist</h4>
-          <ul className="task-checklist task-checklist-compact">
-            {plan.checklist.map((item) => {
-              const key = checklistKey(item);
-              const checked = checkedKeys.has(key);
-              return (
-                <li key={item} className={`task-checklist-item ${checked ? "is-done" : ""}`}>
-                  <label className="emr-checkbox-label">
-                    <input
-                      type="checkbox"
-                      className="emr-checkbox"
-                      checked={checked}
-                      onChange={() => onToggle(key)}
-                    />
-                    <span className="emr-checkbox-box" aria-hidden />
-                    <span className="task-checklist-title">{item}</span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

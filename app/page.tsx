@@ -8,6 +8,8 @@ import {
   plainTextToHtml,
 } from "@/lib/email-template";
 import { extractFollowUpPlanRules } from "@/lib/extractor";
+import { enrichFollowUpPlan } from "@/lib/plan-enrichment";
+import Image from "next/image";
 import { PatientSidebar } from "@/components/emr/PatientSidebar";
 import { PatientHeader } from "@/components/emr/PatientHeader";
 import { ClinicalSnapshot } from "@/components/emr/ClinicalSnapshot";
@@ -23,20 +25,26 @@ function emailInputFor(sample: SampleNote, note: string, plan: FollowUpPlan) {
     patientName: sample.patient.name,
     patientEmail: sample.patient.email,
     visitTitle: sample.title,
+    visitDate: sample.lastVisit,
     resultsSummary: extractVisitResults(note),
     plan,
   };
 }
 
-function planFromNoteText(noteText: string): FollowUpPlan | null {
+function planFromNoteText(noteText: string, sample: SampleNote): FollowUpPlan | null {
   const trimmed = noteText.trim();
   if (trimmed.length < 20) return null;
   const nextPlan = extractFollowUpPlanRules(trimmed);
-  return nextPlan.tasks.length ? nextPlan : null;
+  if (!nextPlan.tasks.length) return null;
+  const enriched = enrichFollowUpPlan(nextPlan, sample, trimmed);
+  return {
+    ...enriched,
+    extractedAt: `${sample.lastVisit}T12:00:00.000Z`,
+  };
 }
 
 const FIRST_SAMPLE = SAMPLE_NOTES[0];
-const BOOT_PLAN = planFromNoteText(FIRST_SAMPLE.note);
+const BOOT_PLAN = planFromNoteText(FIRST_SAMPLE.note, FIRST_SAMPLE);
 const BOOT_EMAIL = BOOT_PLAN
   ? buildEmailDraft(emailInputFor(FIRST_SAMPLE, FIRST_SAMPLE.note, BOOT_PLAN))
   : { subject: "", body: "" };
@@ -82,7 +90,6 @@ export default function HomePage() {
   function checkAllPlanItems(currentPlan: FollowUpPlan) {
     const all = new Set<string>();
     currentPlan.tasks.forEach((t) => all.add(`task:${t.id}`));
-    currentPlan.checklist.forEach((item) => all.add(`check:${item}`));
     setCheckedKeys(all);
   }
 
@@ -117,7 +124,7 @@ export default function HomePage() {
   }
 
   function applyPlanFromNote(noteText: string, sample: SampleNote): FollowUpPlan | null {
-    const nextPlan = planFromNoteText(noteText);
+    const nextPlan = planFromNoteText(noteText, sample);
     if (!nextPlan) return null;
     setPlan(nextPlan);
     initEmailDraft(nextPlan, sample, noteText.trim());
@@ -145,8 +152,8 @@ export default function HomePage() {
     }
 
     try {
-      const localPlan = extractFollowUpPlanRules(trimmed);
-      if (!localPlan.tasks.length) {
+      const localPlan = planFromNoteText(trimmed, activeSample);
+      if (!localPlan) {
         throw new Error(
           "No follow-up items found. Add a PLAN section with bullet points."
         );
@@ -169,8 +176,9 @@ export default function HomePage() {
         if (res.ok) {
           const data = (await res.json()) as FollowUpPlan;
           if (data.tasks?.length) {
-            setPlan(data);
-            initEmailDraft(data, activeSample, trimmed);
+            const enriched = enrichFollowUpPlan(data, activeSample, trimmed);
+            setPlan(enriched);
+            initEmailDraft(enriched, activeSample, trimmed);
             resetCheckedKeys();
             setSuccess(
               `Follow-up plan generated (${planSourceLabel(data.source)}) — ${data.tasks.length} tasks.`
@@ -257,9 +265,19 @@ export default function HomePage() {
     <div className="emr-app">
       <header className="emr-topbar">
         <div className="topbar-brand">
-          <span className="brand-icon">+</span>
+          <span className="brand-logo-wrap">
+            <Image
+              src="/clinica-logo.png"
+              alt="CLINICA"
+              width={140}
+              height={48}
+              className="brand-logo"
+              priority
+              unoptimized
+            />
+          </span>
           <div>
-            <strong>FollowUp AI</strong>
+            <strong>CLINICA</strong>
             <span>Clinical EMR Dashboard</span>
           </div>
         </div>
@@ -299,6 +317,7 @@ export default function HomePage() {
               {activeTab === "followup" && (
                 <FollowUpTab
                   plan={plan}
+                  sample={activeSample}
                   patientName={activeSample.patient.name}
                   onGoToNotes={() => setActiveTab("notes")}
                   checkedKeys={checkedKeys}

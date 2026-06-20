@@ -1,10 +1,14 @@
-export type TaskCategory = "medication" | "lab" | "appointment" | "lifestyle" | "other";
+export type TaskCategory = "lab" | "medication" | "preventive";
+
+export type PreventiveSubsection = "screening" | "vaccination" | "counseling";
 
 export interface FollowUpTask {
   id: string;
   title: string;
   description: string;
   category: TaskCategory;
+  /** Required when category is preventive */
+  preventiveSubsection?: PreventiveSubsection;
   dueInDays: number | null;
   dueDateLabel: string;
   priority: "high" | "medium" | "low";
