@@ -15,8 +15,8 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000).
 
 1. Pick a **synthetic sample note** (iron deficiency, diabetes, post-op knee, etc.)
-2. Click **Generate follow-up plan**
-3. Review extracted **tasks**, **timing**, and **patient checklist**
+2. Click **Follow-Up Plan** in the visit notes panel
+3. Review extracted **tasks**, **timing**, and interactive **checklist**
 4. Click **Send email to patient** — includes visit results and follow-up dates
 
 ## Patient email
@@ -64,16 +64,17 @@ Use your own email as the patient address to test delivery.
 Copy `.env.example` to `.env.local` and set:
 
 ```
-OPENAI_API_KEY=sk-...
+GEMINI_API_KEY=your-google-ai-key
 ```
 
-Without an API key, a **rule-based extractor** runs locally — ideal for hackathon demos with no network dependency.
+Without an API key, a **rule-based extractor** runs locally — ideal for hackathon demos with no network dependency. When configured, **Google Gemini** (2.5 Pro with fallbacks) enhances follow-up plan extraction.
 
 ## Stack
 
 - Next.js 14 (App Router)
 - TypeScript
-- `/api/extract` — note → structured follow-up plan JSON
+- Recharts — lab trend sparklines
+- `/api/extract` — note → structured follow-up plan JSON (Gemini or rules)
 
 ## Hackathon pitch angles
 
@@ -81,7 +82,7 @@ Without an API key, a **rule-based extractor** runs locally — ideal for hackat
 |-------------|--------|
 | Real problem | Care plan adherence gap after every visit |
 | Easy demo | One click: note → reminders + checklist |
-| Uses LLMs | Optional GPT extraction with rules fallback |
+| Uses LLMs | Optional Gemini extraction with rules fallback |
 | Safe data | Synthea / MTSamples synthetic records only |
 
 ## License

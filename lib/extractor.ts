@@ -168,70 +168,7 @@ function toPatientVoice(summary: string, tasks: FollowUpTask[]): string {
   return intro + summary.replace("Extracted", "We found");
 }
 
-const SYSTEM_PROMPT = `You extract structured follow-up actions from clinical visit notes.
-Return ONLY valid JSON matching this schema:
-{
-  "summary": "one sentence",
-  "patientFriendlySummary": "warm plain-language paragraph for the patient",
-  "tasks": [
-    {
-      "title": "short label",
-      "description": "original instruction",
-      "category": "medication|lab|appointment|lifestyle|other",
-      "dueInDays": number or null,
-      "dueDateLabel": "human readable timing",
-      "priority": "high|medium|low"
-    }
-  ],
-  "checklist": ["actionable patient checklist strings"]
-}
-Use fictional-safe language. Infer timing from phrases like "in 4 weeks", "tomorrow", "starting next Monday".`;
-
 export async function extractFollowUpPlan(note: string): Promise<FollowUpPlan> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    return extractFollowUpPlanRules(note);
-  }
-
-  try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: note },
-        ],
-      }),
-    });
-
-    if (!res.ok) throw new Error(`OpenAI ${res.status}`);
-
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) throw new Error("Empty LLM response");
-
-    const parsed = JSON.parse(content) as Omit<FollowUpPlan, "extractedAt" | "source"> & {
-      tasks?: Omit<FollowUpTask, "id">[];
-    };
-
-    return {
-      summary: parsed.summary,
-      patientFriendlySummary: parsed.patientFriendlySummary,
-      checklist: parsed.checklist ?? [],
-      tasks: (parsed.tasks ?? []).map((t) => ({ ...t, id: uid() })),
-      extractedAt: new Date().toISOString(),
-      source: "llm",
-    };
-  } catch {
-    return extractFollowUpPlanRules(note);
-  }
+  const { extractFollowUpPlanWithGemini } = await import("./gemini");
+  return extractFollowUpPlanWithGemini(note);
 }

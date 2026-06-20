@@ -1,26 +1,22 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { SAMPLE_NOTES, getPatientInitials } from "@/lib/sample-notes";
+import { useEffect, useMemo, useState } from "react";
+import { SAMPLE_NOTES } from "@/lib/sample-notes";
 import {
   buildEmailDraft,
   extractVisitResults,
   plainTextToHtml,
 } from "@/lib/email-template";
 import { extractFollowUpPlanRules } from "@/lib/extractor";
-import type { FollowUpPlan, SampleNote } from "@/lib/types";
-
-function urgencyClass(priority: "high" | "medium" | "low"): string {
-  return priority;
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso + "T12:00:00").toLocaleDateString("en-CA", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
+import { PatientSidebar } from "@/components/emr/PatientSidebar";
+import { PatientHeader } from "@/components/emr/PatientHeader";
+import { ClinicalSnapshot } from "@/components/emr/ClinicalSnapshot";
+import { TabBar } from "@/components/emr/TabBar";
+import { VisitNotesTab } from "@/components/emr/VisitNotesTab";
+import { FollowUpTab } from "@/components/emr/FollowUpTab";
+import { LabResultsTab } from "@/components/emr/LabResultsTab";
+import { EmailTab } from "@/components/emr/EmailTab";
+import type { ClinicalTab, FollowUpPlan, SampleNote } from "@/lib/types";
 
 function emailInputFor(sample: SampleNote, note: string, plan: FollowUpPlan) {
   return {
@@ -47,9 +43,37 @@ export default function HomePage() {
     message: string;
     previewUrl?: string;
   } | null>(null);
+  const [emailSentFor, setEmailSentFor] = useState<Record<string, boolean>>({});
+  const [activeTab, setActiveTab] = useState<ClinicalTab>("followup");
+  const [search, setSearch] = useState("");
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
-  const planSectionRef = useRef<HTMLElement>(null);
-  const emailSectionRef = useRef<HTMLElement>(null);
+  function resetCheckedKeys() {
+    setCheckedKeys(new Set());
+  }
+
+  function toggleCheckedKey(key: string) {
+    setCheckedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function checkAllPlanItems(currentPlan: FollowUpPlan) {
+    const all = new Set<string>();
+    currentPlan.tasks.forEach((t) => all.add(`task:${t.id}`));
+    currentPlan.checklist.forEach((item) => all.add(`check:${item}`));
+    setCheckedKeys(all);
+  }
+
+  function planSourceLabel(source: FollowUpPlan["source"]): string {
+    if (source === "gemini") return "Gemini-enhanced";
+    if (source === "llm") return "AI-enhanced";
+    return "standard";
+  }
 
   const wordCount = useMemo(() => note.trim().split(/\s+/).filter(Boolean).length, [note]);
 
@@ -58,10 +82,32 @@ export default function HomePage() {
     return plainTextToHtml(emailBody, emailSubject);
   }, [emailSubject, emailBody]);
 
+  const filteredPatients = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return SAMPLE_NOTES;
+    return SAMPLE_NOTES.filter(
+      (s) =>
+        s.patient.name.toLowerCase().includes(q) ||
+        s.patient.mrn.toLowerCase().includes(q) ||
+        s.condition.toLowerCase().includes(q)
+    );
+  }, [search]);
+
   function initEmailDraft(nextPlan: FollowUpPlan, sample = activeSample, noteText = note) {
     const draft = buildEmailDraft(emailInputFor(sample, noteText, nextPlan));
     setEmailSubject(draft.subject);
     setEmailBody(draft.body);
+  }
+
+  function applyPlanFromNote(noteText: string, sample: SampleNote): FollowUpPlan | null {
+    const trimmed = noteText.trim();
+    if (trimmed.length < 20) return null;
+    const nextPlan = extractFollowUpPlanRules(trimmed);
+    if (!nextPlan.tasks.length) return null;
+    setPlan(nextPlan);
+    initEmailDraft(nextPlan, sample, trimmed);
+    resetCheckedKeys();
+    return nextPlan;
   }
 
   function resetEmailDraft() {
@@ -84,21 +130,21 @@ export default function HomePage() {
     }
 
     try {
-      // Client-side extraction — works instantly without API
       const localPlan = extractFollowUpPlanRules(trimmed);
       if (!localPlan.tasks.length) {
         throw new Error(
-          "No follow-up items found. Add a PLAN section with bullet points (e.g. labs, medications, follow-up visits)."
+          "No follow-up items found. Add a PLAN section with bullet points."
         );
       }
 
       setPlan(localPlan);
       initEmailDraft(localPlan, activeSample, trimmed);
+      resetCheckedKeys();
       setSuccess(
-        `Follow-up plan generated — ${localPlan.tasks.length} task${localPlan.tasks.length > 1 ? "s" : ""} found. Review the email below before sending.`
+        `Follow-up plan generated — ${localPlan.tasks.length} task${localPlan.tasks.length > 1 ? "s" : ""} found.`
       );
+      setActiveTab("followup");
 
-      // Optionally upgrade with LLM if API is available
       try {
         const res = await fetch("/api/extract", {
           method: "POST",
@@ -110,18 +156,15 @@ export default function HomePage() {
           if (data.tasks?.length) {
             setPlan(data);
             initEmailDraft(data, activeSample, trimmed);
+            resetCheckedKeys();
             setSuccess(
-              `Follow-up plan generated (${data.source === "llm" ? "AI-enhanced" : "standard"}) — ${data.tasks.length} tasks. Review the email below.`
+              `Follow-up plan generated (${planSourceLabel(data.source)}) — ${data.tasks.length} tasks.`
             );
           }
         }
       } catch {
-        // Keep local plan — already set
+        // Keep local plan
       }
-
-      setTimeout(() => {
-        planSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 100);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
       setPlan(null);
@@ -136,12 +179,22 @@ export default function HomePage() {
     setActiveSample(sample);
     setNote(sample.note);
     setPatientEmail(sample.patient.email);
-    setPlan(null);
     setError(null);
     setSuccess(null);
     setEmailStatus(null);
-    setEmailSubject("");
-    setEmailBody("");
+    setActiveTab("followup");
+    resetCheckedKeys();
+
+    const nextPlan = applyPlanFromNote(sample.note, sample);
+    if (nextPlan) {
+      setSuccess(
+        `Loaded ${sample.patient.name} — ${nextPlan.tasks.length} follow-up task${nextPlan.tasks.length > 1 ? "s" : ""} ready.`
+      );
+    } else {
+      setPlan(null);
+      setEmailSubject("");
+      setEmailBody("");
+    }
   }
 
   async function sendPatientEmail() {
@@ -166,8 +219,9 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send email");
+      setEmailSentFor((prev) => ({ ...prev, [activeSample.id]: true }));
       setEmailStatus({ message: data.message, previewUrl: data.previewUrl });
-      emailSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setActiveTab("email");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to send email");
     } finally {
@@ -175,290 +229,100 @@ export default function HomePage() {
     }
   }
 
-  const p = activeSample.patient;
+  function handleNoteChange(value: string) {
+    setNote(value);
+    setPlan(null);
+    setSuccess(null);
+    setEmailSubject("");
+    setEmailBody("");
+    resetCheckedKeys();
+  }
+
+  useEffect(() => {
+    const initial = applyPlanFromNote(SAMPLE_NOTES[0].note, SAMPLE_NOTES[0]);
+    if (initial) {
+      setSuccess(`Loaded ${SAMPLE_NOTES[0].patient.name} — ${initial.tasks.length} follow-up tasks ready.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
-    <main className="page">
-      <header className="hero">
-        <span className="hero-badge">Physician dashboard · Synthetic data only</span>
-        <h1>FollowUp AI</h1>
-        <p>
-          Select a patient, review their visit note, generate a follow-up plan, then edit and send
-          the patient email.
-        </p>
+    <div className="emr-app">
+      <header className="emr-topbar">
+        <div className="topbar-brand">
+          <span className="brand-icon">+</span>
+          <div>
+            <strong>FollowUp AI</strong>
+            <span>Clinical EMR Dashboard</span>
+          </div>
+        </div>
+        <span className="topbar-badge">Synthetic data only</span>
       </header>
 
-      <section className="panel">
-        <h2 className="panel-title">Patient list</h2>
-        <p className="panel-subtitle">Click a row to load patient details and visit note.</p>
-        <table className="patient-roster">
-          <thead>
-            <tr>
-              <th>Patient</th>
-              <th>Age / Sex</th>
-              <th>Condition</th>
-              <th>Specialty</th>
-              <th>Last visit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SAMPLE_NOTES.map((sample) => (
-              <tr
-                key={sample.id}
-                className={activeSample.id === sample.id ? "active" : ""}
-                onClick={() => loadSample(sample)}
-                onKeyDown={(e) => e.key === "Enter" && loadSample(sample)}
-                tabIndex={0}
-                role="button"
-                aria-pressed={activeSample.id === sample.id}
-              >
-                <td data-label="Patient">
-                  <div className="patient-cell">
-                    <div className="patient-avatar">{getPatientInitials(sample.patient.name)}</div>
-                    <div>
-                      <span className="patient-name">{sample.patient.name}</span>
-                      <span className="patient-mrn">MRN {sample.patient.mrn}</span>
-                    </div>
-                  </div>
-                </td>
-                <td data-label="Age / Sex">
-                  {sample.patient.age} · {sample.patient.sex === "F" ? "Female" : "Male"}
-                </td>
-                <td data-label="Condition" className="roster-condition">
-                  {sample.condition}
-                </td>
-                <td data-label="Specialty" className="roster-specialty">
-                  {sample.specialty}
-                </td>
-                <td data-label="Last visit">{formatDate(sample.lastVisit)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section className="panel">
-        <h2 className="panel-title">Selected patient & visit note</h2>
-        <div className="patient-detail">
-          <div className="detail-item">
-            <label>Name</label>
-            <span className="highlight">{p.name}</span>
-          </div>
-          <div className="detail-item">
-            <label>MRN</label>
-            <span>{p.mrn}</span>
-          </div>
-          <div className="detail-item">
-            <label>Age / Sex</label>
-            <span>
-              {p.age} years · {p.sex === "F" ? "Female" : "Male"}
-            </span>
-          </div>
-          <div className="detail-item">
-            <label>Condition</label>
-            <span className="highlight">{activeSample.condition}</span>
-          </div>
-          <div className="detail-item">
-            <label>Specialty</label>
-            <span>{activeSample.specialty}</span>
-          </div>
-          <div className="detail-item">
-            <label>Last visit</label>
-            <span>{formatDate(activeSample.lastVisit)}</span>
-          </div>
-          <div className="detail-item">
-            <label>Email</label>
-            <span>{p.email}</span>
-          </div>
-          <div className="detail-item">
-            <label>Phone</label>
-            <span>{p.phone}</span>
-          </div>
-        </div>
-
-        <h3 className="section-heading">{activeSample.title}</h3>
-        <textarea
-          value={note}
-          onChange={(e) => {
-            setNote(e.target.value);
-            setPlan(null);
-            setSuccess(null);
-            setEmailSubject("");
-            setEmailBody("");
-          }}
-          aria-label="Clinical visit note"
-          placeholder="Paste a synthetic visit note PLAN section..."
+      <div className="emr-layout">
+        <PatientSidebar
+          patients={filteredPatients}
+          activeId={activeSample.id}
+          search={search}
+          onSearchChange={setSearch}
+          onSelect={loadSample}
+          plan={plan}
+          activePatientId={activeSample.id}
         />
-        <div className="toolbar">
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={extractPlan}
-            disabled={loading || note.trim().length < 20}
-          >
-            {loading ? "Generating…" : "Generate follow-up plan"}
-          </button>
-          <span style={{ color: "var(--muted)", fontSize: "0.85rem" }}>{wordCount} words</span>
-        </div>
-        {error && <p className="error-text">{error}</p>}
-        {success && <p className="success-text">{success}</p>}
-      </section>
 
-      <section className="panel" ref={planSectionRef}>
-        <h2 className="panel-title">Follow-up action plan</h2>
+        <main className="emr-workspace">
+          <PatientHeader sample={activeSample} />
+          <ClinicalSnapshot snapshot={activeSample.snapshot} />
 
-        {!plan ? (
-          <div className="empty-state">
-            Click <strong style={{ color: "var(--royal)" }}>Generate follow-up plan</strong> above
-            to extract tasks ranked by urgency.
-          </div>
-        ) : (
-          <>
-            <div className="meta-row">
-              <span>
-                Engine: {plan.source === "llm" ? "LLM (OpenAI)" : "Rule-based extractor"}
-              </span>
-              <span>{new Date(plan.extractedAt).toLocaleString()}</span>
-            </div>
-
-            <div className="urgency-legend">
-              <span className="urgency-legend-item">
-                <span className="urgency-dot high" /> High urgency (red)
-              </span>
-              <span className="urgency-legend-item">
-                <span className="urgency-dot medium" /> Medium urgency (orange)
-              </span>
-              <span className="urgency-legend-item">
-                <span className="urgency-dot low" /> Low urgency (green)
-              </span>
-            </div>
-
-            <div className="summary-box">
-              <strong>Summary for {p.name}: </strong>
-              {plan.patientFriendlySummary}
-            </div>
-
-            <div className="task-list">
-              {plan.tasks.map((task) => (
-                <article key={task.id} className={`task urgency-${urgencyClass(task.priority)}`}>
-                  <div className="task-head">
-                    <div className="task-title">{task.title}</div>
-                    <span className={`urgency-pill ${task.priority}`}>{task.priority} urgency</span>
-                  </div>
-                  <div className="task-desc">{task.description}</div>
-                  <div className={`task-timing ${task.priority}`}>
-                    ⏰ {task.dueDateLabel} · {task.category}
-                  </div>
-                </article>
-              ))}
-            </div>
-
-            <h3 className="section-heading">Follow-up checklist</h3>
-            <ul className="checklist">
-              {plan.checklist.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-
-      <section className="panel email-panel" ref={emailSectionRef}>
-        <h2 className="panel-title">Patient email</h2>
-        <p className="panel-subtitle">
-          Auto-generated from the follow-up plan. Edit the subject and message before sending.
-        </p>
-
-        {!plan ? (
-          <div className="empty-state">
-            Generate a follow-up plan first — the patient email will appear here for you to review
-            and edit.
-          </div>
-        ) : (
-          <>
-            <label className="email-label" htmlFor="patient-email">
-              Send to
-            </label>
-            <input
-              id="patient-email"
-              type="email"
-              className="email-input email-input-wide"
-              value={patientEmail}
-              onChange={(e) => setPatientEmail(e.target.value)}
-              placeholder="patient@example.com"
-            />
-
-            <label className="email-label" htmlFor="email-subject">
-              Subject
-            </label>
-            <input
-              id="email-subject"
-              type="text"
-              className="email-input email-input-wide"
-              value={emailSubject}
-              onChange={(e) => setEmailSubject(e.target.value)}
-            />
-
-            <div className="email-editor-grid">
-              <div>
-                <label className="email-label" htmlFor="email-body">
-                  Message (editable)
-                </label>
-                <textarea
-                  id="email-body"
-                  className="email-body-editor"
-                  value={emailBody}
-                  onChange={(e) => setEmailBody(e.target.value)}
-                  rows={18}
+          <div className="clinical-workspace">
+            <TabBar active={activeTab} onChange={setActiveTab} />
+            <div className="workspace-content">
+              {activeTab === "notes" && (
+                <VisitNotesTab
+                  sample={activeSample}
+                  note={note}
+                  onNoteChange={handleNoteChange}
+                  wordCount={wordCount}
+                  loading={loading}
+                  onGenerate={extractPlan}
+                  error={error}
+                  success={success}
                 />
-              </div>
-              <div>
-                <label className="email-label">Live preview</label>
-                <div className="email-preview-wrap">
-                  <iframe
-                    title="Patient email preview"
-                    className="email-preview-frame"
-                    srcDoc={emailPreviewHtml}
-                  />
-                </div>
-              </div>
+              )}
+              {activeTab === "followup" && (
+                <FollowUpTab
+                  plan={plan}
+                  patientName={activeSample.patient.name}
+                  onGoToNotes={() => setActiveTab("notes")}
+                  checkedKeys={checkedKeys}
+                  onToggle={toggleCheckedKey}
+                  onCheckAll={() => plan && checkAllPlanItems(plan)}
+                />
+              )}
+              {activeTab === "labs" && <LabResultsTab labs={activeSample.labs} />}
+              {activeTab === "email" && (
+                <EmailTab
+                  hasPlan={!!plan}
+                  patientEmail={patientEmail}
+                  onPatientEmailChange={setPatientEmail}
+                  emailSubject={emailSubject}
+                  onSubjectChange={setEmailSubject}
+                  emailBody={emailBody}
+                  onBodyChange={setEmailBody}
+                  emailPreviewHtml={emailPreviewHtml}
+                  showPreview={showEmailPreview}
+                  onTogglePreview={() => setShowEmailPreview((v) => !v)}
+                  onReset={resetEmailDraft}
+                  onSend={sendPatientEmail}
+                  emailSending={emailSending}
+                  emailStatus={emailStatus}
+                  onGoToNotes={() => setActiveTab("notes")}
+                />
+              )}
             </div>
-
-            <div className="toolbar" style={{ marginTop: "0.85rem" }}>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={sendPatientEmail}
-                disabled={emailSending || !patientEmail.trim() || !emailSubject.trim() || !emailBody.trim()}
-              >
-                {emailSending ? "Sending…" : "Send email to patient"}
-              </button>
-              <button type="button" className="btn-secondary" onClick={resetEmailDraft}>
-                Reset to auto-generated
-              </button>
-            </div>
-
-            {emailStatus && (
-              <div className="email-status success">
-                {emailStatus.message}
-                {emailStatus.previewUrl && (
-                  <>
-                    {" "}
-                    <a href={emailStatus.previewUrl} target="_blank" rel="noreferrer">
-                      Open sent email preview →
-                    </a>
-                  </>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
-      <p className="footer-note">
-        Demo data only — fictional patients. Urgency: red = act soon, orange = moderate, green =
-        routine follow-up.
-      </p>
-    </main>
+          </div>
+        </main>
+      </div>
+    </div>
   );
 }
